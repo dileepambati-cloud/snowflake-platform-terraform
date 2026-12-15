@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  checks:
+    # no Snowflake account needed: format, lint, validate, and module tests on a mocked provider
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.9"
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+
+      - name: Lint
+        run: |
+          tflint --init
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Validate environments
+        run: |
+          for env in environments/*/; do
+            echo "== $env"
+            terraform -chdir="$env" init -backend=false -input=false
+            terraform -chdir="$env" validate
+          done
+
+      - name: Module tests (mock provider)
+        working-directory: modules/platform
+        run: |
+          terraform init -backend=false -input=false
+          terraform test
