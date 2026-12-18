@@ -28,6 +28,7 @@ modules/
   warehouse/      one warehouse - cheap defaults, size and auto-suspend guard rails
   database/       a database and its schemas
   platform/       one whole environment built from the modules above (+ tests/)
+  rbac/           access roles, functional roles, service users, user grants (+ tests/)
 environments/
   dev/            calls platform with dev settings
   prod/           same platform, bigger warehouses, 7-day Time Travel
@@ -50,6 +51,43 @@ what. All warehouses start suspended and suspend after 60 seconds idle.
 Tables are **not** managed by Terraform - dbt and SQL migrations own those. Terraform owns the
 containers, compute, and who can use them.
 
+## Access control
+
+Standard Snowflake pattern: **privileges go to access roles, people and services get functional
+roles.** "Who can read RAW?" is then a question about one role instead of fifty users.
+
+```
+ users / service users          functional roles                 access roles                      objects
+ ─────────────────────          ────────────────                 ────────────                      ───────
+ DEV_LOADER_SVC ─────────────> DEV_LOADER ─────────┬──────────> DEV_RAW_WRITE ──(inherits)──> DEV_RAW_READ ──> DEV_RAW
+                                                   └──────────> DEV_LOADING_WH_USAGE ─────────────────────────> DEV_LOADING_WH
+ DEV_DBT_SVC ────────────────> DEV_TRANSFORMER ────┬──────────> DEV_RAW_READ
+                                                   ├──────────> DEV_ANALYTICS_WRITE ──> DEV_ANALYTICS_READ ──> DEV_ANALYTICS
+                                                   └──────────> DEV_TRANSFORM_WH_USAGE
+ analysts ───────────────────> DEV_ANALYST ────────┬──────────> DEV_ANALYTICS_MARTS_READ ──────────────────────> DEV_ANALYTICS.MARTS
+                                                   └──────────> DEV_REPORTING_WH_USAGE
+ data engineers ─────────────> DEV_ENGINEER ──────> write RAW + ANALYTICS, all three warehouses
+
+ every functional role ──> SYSADMIN
+```
+
+| Functional role | Can | Can't |
+|---|---|---|
+| `LOADER` | write RAW, use the loading warehouse | read ANALYTICS |
+| `TRANSFORMER` (dbt) | read RAW, build ANALYTICS | change RAW |
+| `ANALYST` | read the finished `MARTS` | see RAW (patient-level source data), write anything |
+| `ENGINEER` | read/write both databases, all warehouses | - |
+
+- READ = `USAGE` on the database and schemas, `SELECT` on tables and views - **current and future**,
+  so a table dbt creates tomorrow is readable without anyone touching grants
+- WRITE inherits READ and adds `CREATE TABLE/VIEW/STAGE/FILE FORMAT/PIPE` and `INSERT/UPDATE/DELETE/TRUNCATE`
+- the two pipeline users are **service users**: no password at all, key-pair only; only the public
+  key is in Terraform, the private key lives in the CI / orchestrator secret store
+- people already exist (SSO / SCIM); Terraform only maps them to functional roles, and refuses to
+  hand out anything else (`ACCOUNTADMIN` in that map fails the plan)
+- roles and grants are applied with a separate `SECURITYADMIN` provider; databases and warehouses
+  with `SYSADMIN`
+
 ## Guard rails
 
 Mistakes are caught before anything reaches Snowflake:
@@ -67,7 +105,7 @@ Runs without a Snowflake account:
 | `terraform fmt -check` | formatting |
 | `tflint` | lint rules (recommended preset + naming convention) |
 | `terraform validate` | each environment against the real provider schema |
-| `terraform test` | module tests with a **mocked** provider - naming, sizes, retention, and that bad input is rejected |
+| `terraform test` | module tests with a **mocked** provider - naming, sizes, retention, least-privilege access rules, and that bad input is rejected |
 
 ## Run it
 
@@ -80,7 +118,7 @@ terraform plan      # needs Snowflake credentials in environment variables (see 
 ## Roadmap
 
 - [x] Modules for warehouses and databases, dev/prod environments, CI with mocked-provider tests
-- [ ] Role-based access: access roles + functional roles, users, key-pair service user
+- [x] Role-based access: access roles + functional roles, users, key-pair service user
 - [ ] Governance: PHI masking policies, row access policy, tags, resource monitors
 - [ ] Plan on pull request, apply on merge (dev, then prod with approval)
 - [ ] Load sample data and run dbt on the platform
