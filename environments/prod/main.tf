@@ -20,6 +20,11 @@ provider "snowflake" {
   role = "SYSADMIN" # owns databases and warehouses
 }
 
+provider "snowflake" {
+  alias = "security"
+  role  = "SECURITYADMIN" # creates roles and users, manages grants
+}
+
 module "platform" {
   source = "../../modules/platform"
 
@@ -29,10 +34,25 @@ module "platform" {
   time_travel_days     = 7
 }
 
+module "rbac" {
+  source    = "../../modules/rbac"
+  providers = { snowflake = snowflake.security }
+
+  environment              = "prod"
+  databases                = module.platform.databases
+  warehouses               = module.platform.warehouses
+  service_user_public_keys = var.service_user_public_keys
+  user_roles               = var.user_roles
+}
+
 output "databases" {
   value = module.platform.databases
 }
 
 output "warehouses" {
   value = module.platform.warehouses
+}
+
+output "functional_roles" {
+  value = module.rbac.functional_roles
 }
