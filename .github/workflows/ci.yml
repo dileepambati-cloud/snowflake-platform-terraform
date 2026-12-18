@@ -34,7 +34,10 @@ jobs:
           done
 
       - name: Module tests (mock provider)
-        working-directory: modules/platform
         run: |
-          terraform init -backend=false -input=false
-          terraform test
+          for mod in modules/*/; do
+            [ -d "$mod/tests" ] || continue
+            echo "== $mod"
+            terraform -chdir="$mod" init -backend=false -input=false
+            terraform -chdir="$mod" test
+          done
