@@ -57,7 +57,7 @@ run "phi_tag_values" {
   command = plan
 
   assert {
-    condition     = contains(snowflake_tag.phi.allowed_values, "MEMBER_ID") && contains(snowflake_tag.phi.allowed_values, "DOB")
+    condition     = contains(snowflake_tag.phi.ordered_allowed_values, "MEMBER_ID") && contains(snowflake_tag.phi.ordered_allowed_values, "DOB")
     error_message = "The PHI tag needs the categories the masking policies look for."
   }
 }
