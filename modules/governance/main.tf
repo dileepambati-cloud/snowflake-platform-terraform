@@ -104,11 +104,11 @@ resource "snowflake_masking_policy" "phi_date" {
 }
 
 resource "snowflake_tag" "phi" {
-  database       = local.db
-  schema         = local.schema
-  name           = "PHI"
-  comment        = "Protected health information. The value says what kind."
-  allowed_values = var.phi_categories
+  database               = local.db
+  schema                 = local.schema
+  name                   = "PHI"
+  comment                = "Protected health information. The value says what kind."
+  ordered_allowed_values = var.phi_categories
 
   masking_policies = [
     snowflake_masking_policy.phi_string.fully_qualified_name,
@@ -137,11 +137,11 @@ resource "snowflake_row_access_policy" "line_of_business" {
 # ---------------------------------------------------------------- cost attribution
 
 resource "snowflake_tag" "cost_center" {
-  database       = local.db
-  schema         = local.schema
-  name           = "COST_CENTER"
-  comment        = "Which workload a warehouse bills to"
-  allowed_values = ["INGESTION", "TRANSFORMATION", "REPORTING"]
+  database               = local.db
+  schema                 = local.schema
+  name                   = "COST_CENTER"
+  comment                = "Which workload a warehouse bills to"
+  ordered_allowed_values = ["INGESTION", "TRANSFORMATION", "REPORTING"]
 }
 
 resource "snowflake_tag_association" "warehouse_cost_center" {
