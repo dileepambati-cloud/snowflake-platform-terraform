@@ -21,6 +21,7 @@ run "role_names" {
     condition = output.access_roles == sort([
       "DEV_RAW_READ", "DEV_RAW_WRITE", "DEV_ANALYTICS_READ", "DEV_ANALYTICS_WRITE", "DEV_ANALYTICS_MARTS_READ",
       "DEV_LOADING_WH_USAGE", "DEV_TRANSFORM_WH_USAGE", "DEV_REPORTING_WH_USAGE",
+      "DEV_PHI_READER",
     ])
     error_message = "Unexpected set of access roles."
   }
@@ -59,6 +60,27 @@ run "pipelines_only_touch_their_own_layer" {
   }
 }
 
+run "phi_is_need_to_know" {
+  command = plan
+
+  assert {
+    condition = toset([for f, access in output.role_tree : f if contains(access, "DEV_PHI_READER")]) == toset([
+      "DEV_TRANSFORMER", "DEV_CARE_ANALYST",
+    ])
+    error_message = "Only dbt and care management may see unmasked PHI."
+  }
+
+  assert {
+    condition     = toset(output.role_tree["DEV_CARE_ANALYST"]) == toset(["DEV_ANALYTICS_MARTS_READ", "DEV_REPORTING_WH_USAGE", "DEV_PHI_READER"])
+    error_message = "Care analysts get the same marts as analysts, plus PHI - still no RAW."
+  }
+
+  assert {
+    condition     = output.phi_reader_role == "DEV_PHI_READER"
+    error_message = "The masking policies look for <ENV>_PHI_READER."
+  }
+}
+
 run "write_includes_read" {
   command = plan
 
@@ -75,7 +97,7 @@ run "everything_rolls_up_to_sysadmin" {
   command = plan
 
   assert {
-    condition     = length(snowflake_grant_account_role.functional_to_sysadmin) == 4
+    condition     = length(snowflake_grant_account_role.functional_to_sysadmin) == 5
     error_message = "Every functional role should be granted to SYSADMIN."
   }
 
