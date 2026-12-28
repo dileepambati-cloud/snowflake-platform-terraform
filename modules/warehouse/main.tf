@@ -18,4 +18,5 @@ resource "snowflake_warehouse" "this" {
   auto_resume         = true
   initially_suspended = true
   comment             = var.comment
+  resource_monitor    = var.resource_monitor
 }
