@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.7"
+  required_version = ">= 1.9"
 
   required_providers {
     snowflake = {
@@ -25,6 +25,19 @@ provider "snowflake" {
   role  = "SECURITYADMIN" # creates roles and users, manages grants
 }
 
+provider "snowflake" {
+  alias = "account"
+  role  = "ACCOUNTADMIN" # resource monitors only - nothing else runs as ACCOUNTADMIN
+}
+
+module "cost_controls" {
+  source    = "../../modules/cost_controls"
+  providers = { snowflake = snowflake.account }
+
+  environment     = "dev"
+  monthly_credits = { LOADING = 10, TRANSFORM = 20, REPORTING = 10 }
+}
+
 module "platform" {
   source = "../../modules/platform"
 
@@ -32,6 +45,7 @@ module "platform" {
   warehouse_sizes      = {}
   auto_suspend_seconds = 60
   time_travel_days     = 1
+  resource_monitors    = module.cost_controls.monitors
 }
 
 module "rbac" {
@@ -45,6 +59,20 @@ module "rbac" {
   user_roles               = var.user_roles
 }
 
+module "governance" {
+  source = "../../modules/governance"
+
+  providers = {
+    snowflake          = snowflake
+    snowflake.security = snowflake.security
+  }
+
+  database         = module.platform.databases["ANALYTICS"]
+  warehouses       = module.platform.warehouses
+  functional_roles = module.rbac.functional_roles
+  phi_reader_role  = module.rbac.phi_reader_role
+}
+
 output "databases" {
   value = module.platform.databases
 }
@@ -55,4 +83,12 @@ output "warehouses" {
 
 output "functional_roles" {
   value = module.rbac.functional_roles
+}
+
+output "phi_tag" {
+  value = module.governance.phi_tag
+}
+
+output "resource_monitors" {
+  value = module.cost_controls.monitors
 }
