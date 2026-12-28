@@ -24,6 +24,12 @@ variable "warehouse_sizes" {
   }
 }
 
+variable "resource_monitors" {
+  description = "Warehouse key => resource monitor name, from the cost_controls module"
+  type        = map(string)
+  default     = {}
+}
+
 variable "auto_suspend_seconds" {
   type    = number
   default = 60

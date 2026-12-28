@@ -29,6 +29,8 @@ modules/
   database/       a database and its schemas
   platform/       one whole environment built from the modules above (+ tests/)
   rbac/           access roles, functional roles, service users, user grants (+ tests/)
+  governance/     PHI tag + masking, row access by line of business, cost-center tags (+ tests/)
+  cost_controls/  monthly credit budget per warehouse (+ tests/)
 environments/
   dev/            calls platform with dev settings
   prod/           same platform, bigger warehouses, 7-day Time Travel
@@ -66,6 +68,7 @@ roles.** "Who can read RAW?" is then a question about one role instead of fifty 
                                                    └──────────> DEV_TRANSFORM_WH_USAGE
  analysts ───────────────────> DEV_ANALYST ────────┬──────────> DEV_ANALYTICS_MARTS_READ ──────────────────────> DEV_ANALYTICS.MARTS
                                                    └──────────> DEV_REPORTING_WH_USAGE
+ care management ────────────> DEV_CARE_ANALYST ──> same as DEV_ANALYST + DEV_PHI_READER
  data engineers ─────────────> DEV_ENGINEER ──────> write RAW + ANALYTICS, all three warehouses
 
  every functional role ──> SYSADMIN
@@ -75,8 +78,9 @@ roles.** "Who can read RAW?" is then a question about one role instead of fifty 
 |---|---|---|
 | `LOADER` | write RAW, use the loading warehouse | read ANALYTICS |
 | `TRANSFORMER` (dbt) | read RAW, build ANALYTICS | change RAW |
-| `ANALYST` | read the finished `MARTS` | see RAW (patient-level source data), write anything |
-| `ENGINEER` | read/write both databases, all warehouses | - |
+| `ANALYST` | read the finished `MARTS` | see RAW (patient-level source data), see PHI, write anything |
+| `CARE_ANALYST` | read `MARTS` with real member details (outreach work) | see RAW, write anything |
+| `ENGINEER` | read/write both databases, all warehouses | see PHI unmasked |
 
 - READ = `USAGE` on the database and schemas, `SELECT` on tables and views - **current and future**,
   so a table dbt creates tomorrow is readable without anyone touching grants
@@ -88,6 +92,49 @@ roles.** "Who can read RAW?" is then a question about one role instead of fifty 
 - roles and grants are applied with a separate `SECURITYADMIN` provider; databases and warehouses
   with `SYSADMIN`
 
+## Governance
+
+### PHI masking
+
+Sensitive columns are found by **tag**, not by a list of column names. dbt tags each column when it
+builds a model (`PHI = 'NAME'`, `'MEMBER_ID'`, `'DOB'`, ...), and the masking policies are attached to
+the tag itself - so a column is masked the moment it is tagged, and nobody has to remember to add
+it to a policy.
+
+| Column tagged | `<ENV>_PHI_READER` sees | Everyone else sees |
+|---|---|---|
+| `NAME`, `ADDRESS`, `PHONE`, `EMAIL`, `SSN` | real value | `***MASKED***` |
+| `MEMBER_ID` | real value | SHA-256 hash - still countable and joinable |
+| `DOB` (date) | real date | Jan 1 of the birth year - age bands still work |
+
+Who holds `PHI_READER`: dbt (`TRANSFORMER`, it has to build from real values, otherwise `***` gets
+written into the marts) and `CARE_ANALYST`. Engineers don't - building pipelines doesn't need real names.
+
+### Row access
+
+`LINE_OF_BUSINESS_ACCESS` goes on marts with a `line_of_business` column. It is **deny by default**:
+
+- `TRANSFORMER` and `ENGINEER` see every row
+- each other role sees only the lines listed for it in `lob_access` (COMMERCIAL, MEDICARE, MEDICAID)
+- a role that isn't listed sees nothing
+
+dbt gets `APPLY` on the PHI tag and on this policy (and nothing account-wide), because it owns the
+tables it builds and attaches them in model post-hooks.
+
+### Cost controls
+
+Each warehouse has its own monthly resource monitor:
+
+| | Dev credits | Prod credits | At 75% / 90% | At 100% | At 110% |
+|---|---|---|---|---|---|
+| `LOADING` | 10 | 30 | email | suspend (running queries finish) | suspend now, cancel queries |
+| `TRANSFORM` | 20 | 60 | email | suspend | suspend now |
+| `REPORTING` | 10 | 40 | email | suspend | suspend now |
+
+Warehouses also carry a `COST_CENTER` tag (INGESTION / TRANSFORMATION / REPORTING) so the bill can
+be split by workload. Resource monitors can only be created by `ACCOUNTADMIN`, so that role gets
+its own provider used by this one module and nothing else.
+
 ## Guard rails
 
 Mistakes are caught before anything reaches Snowflake:
@@ -95,6 +142,8 @@ Mistakes are caught before anything reaches Snowflake:
 - names must follow the convention (`DEV_RAW`, `PROD_TRANSFORM_WH`)
 - warehouse sizes are XSMALL to XLARGE only; auto-suspend must be 60-600 s
 - environment must be `dev` or `prod`
+- lines of business are COMMERCIAL / MEDICARE / MEDICAID only
+- every warehouse needs a credit budget; warnings must come before the suspend, and the hard stop after it
 
 ## CI
 
@@ -105,7 +154,7 @@ Runs without a Snowflake account:
 | `terraform fmt -check` | formatting |
 | `tflint` | lint rules (recommended preset + naming convention) |
 | `terraform validate` | each environment against the real provider schema |
-| `terraform test` | module tests with a **mocked** provider - naming, sizes, retention, least-privilege access rules, and that bad input is rejected |
+| `terraform test` | module tests with a **mocked** provider - naming, sizes, retention, least-privilege access, masking and row rules, budgets, and that bad input is rejected |
 
 ## Run it
 
@@ -119,7 +168,7 @@ terraform plan      # needs Snowflake credentials in environment variables (see 
 
 - [x] Modules for warehouses and databases, dev/prod environments, CI with mocked-provider tests
 - [x] Role-based access: access roles + functional roles, users, key-pair service user
-- [ ] Governance: PHI masking policies, row access policy, tags, resource monitors
+- [x] Governance: PHI masking policies, row access policy, tags, resource monitors
 - [ ] Plan on pull request, apply on merge (dev, then prod with approval)
 - [ ] Load sample data and run dbt on the platform
 

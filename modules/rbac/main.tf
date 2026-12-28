@@ -14,7 +14,7 @@ terraform {
 #   access roles      one narrow permission each        DEV_RAW_READ, DEV_ANALYTICS_WRITE,
 #                                                       DEV_ANALYTICS_MARTS_READ, DEV_LOADING_WH_USAGE
 #   functional roles  what a job needs, built from      DEV_LOADER, DEV_TRANSFORMER,
-#                     access roles                      DEV_ANALYST, DEV_ENGINEER
+#                     access roles                      DEV_ANALYST, DEV_CARE_ANALYST, DEV_ENGINEER
 #   users             get functional roles only
 #
 # Privileges are only ever granted to access roles; people and services only ever get
@@ -33,6 +33,7 @@ locals {
       db_read    = []
       db_write   = ["RAW"]
       marts_only = false
+      phi        = false
       warehouses = ["LOADING"]
     }
     TRANSFORMER = {
@@ -40,6 +41,7 @@ locals {
       db_read    = ["RAW"]
       db_write   = ["ANALYTICS"]
       marts_only = false
+      phi        = true # builds models from real values; masked input would bake "***" into marts
       warehouses = ["TRANSFORM"]
     }
     ANALYST = {
@@ -47,6 +49,15 @@ locals {
       db_read    = []
       db_write   = []
       marts_only = true
+      phi        = false
+      warehouses = ["REPORTING"]
+    }
+    CARE_ANALYST = {
+      comment    = "Care management: marts with real member details, for outreach work"
+      db_read    = []
+      db_write   = []
+      marts_only = true
+      phi        = true
       warehouses = ["REPORTING"]
     }
     ENGINEER = {
@@ -54,6 +65,7 @@ locals {
       db_read    = []
       db_write   = ["RAW", "ANALYTICS"]
       marts_only = false
+      phi        = false # minimum necessary: building pipelines doesn't need real names
       warehouses = ["LOADING", "TRANSFORM", "REPORTING"]
     }
   }
@@ -63,11 +75,16 @@ locals {
   wh_roles    = { for k, wh in var.warehouses : k => "${wh}_USAGE" }
   marts_role  = "${var.databases["ANALYTICS"]}_MARTS_READ"
 
+  # No privileges of its own. Masking policies check IS_ROLE_IN_SESSION() for it, so
+  # holding this role is what "allowed to see PHI" means.
+  phi_role = "${local.env}_PHI_READER"
+
   access_roles = merge(
     { for k, r in local.read_roles : r => "Read everything in ${var.databases[k]}" },
     { for k, r in local.write_roles : r => "Read and write in ${var.databases[k]}" },
     { for k, r in local.wh_roles : r => "Use warehouse ${var.warehouses[k]}" },
     { (local.marts_role) = "Read ${var.databases["ANALYTICS"]}.MARTS only" },
+    { (local.phi_role) = "Sees unmasked PHI (names, member IDs, dates of birth)" },
   )
 
   # functional role -> list of access roles it is granted
@@ -76,6 +93,7 @@ locals {
       [for d in cfg.db_read : local.read_roles[d]],
       [for d in cfg.db_write : local.write_roles[d]],
       cfg.marts_only ? [local.marts_role] : [],
+      cfg.phi ? [local.phi_role] : [],
       [for w in cfg.warehouses : local.wh_roles[w]],
     )
   }

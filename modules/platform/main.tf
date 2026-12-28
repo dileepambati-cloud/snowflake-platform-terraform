@@ -68,5 +68,6 @@ module "warehouse" {
   name                 = "${local.env}_${each.key}_WH"
   size                 = lookup(var.warehouse_sizes, each.key, "XSMALL")
   auto_suspend_seconds = var.auto_suspend_seconds
+  resource_monitor     = lookup(var.resource_monitors, each.key, null)
   comment              = each.value
 }

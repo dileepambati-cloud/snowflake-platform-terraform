@@ -60,6 +60,19 @@ run "prod_sizes_and_retention" {
   }
 }
 
+run "warehouses_get_their_budget" {
+  command = plan
+
+  variables {
+    resource_monitors = { LOADING = "DEV_LOADING_MONITOR", TRANSFORM = "DEV_TRANSFORM_MONITOR" }
+  }
+
+  assert {
+    condition     = module.warehouse["TRANSFORM"].resource_monitor == "DEV_TRANSFORM_MONITOR"
+    error_message = "A warehouse should be attached to the monitor passed in for it."
+  }
+}
+
 run "rejects_unknown_environment" {
   command = plan
 

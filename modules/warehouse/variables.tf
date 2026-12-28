@@ -30,6 +30,12 @@ variable "auto_suspend_seconds" {
   }
 }
 
+variable "resource_monitor" {
+  description = "Resource monitor that caps this warehouse's credits (null = none)"
+  type        = string
+  default     = null
+}
+
 variable "comment" {
   type    = string
   default = null
