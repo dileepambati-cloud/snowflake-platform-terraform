@@ -46,14 +46,14 @@ variable "service_user_public_keys" {
 }
 
 variable "user_roles" {
-  description = "Existing user name => functional roles (LOADER, TRANSFORMER, ANALYST, ENGINEER)"
+  description = "Existing user name => functional roles (LOADER, TRANSFORMER, ANALYST, CARE_ANALYST, ENGINEER)"
   type        = map(list(string))
   default     = {}
 
   validation {
     condition = alltrue(flatten([
-      for roles in values(var.user_roles) : [for r in roles : contains(["LOADER", "TRANSFORMER", "ANALYST", "ENGINEER"], r)]
+      for roles in values(var.user_roles) : [for r in roles : contains(["LOADER", "TRANSFORMER", "ANALYST", "CARE_ANALYST", "ENGINEER"], r)]
     ]))
-    error_message = "user_roles can only hand out functional roles: LOADER, TRANSFORMER, ANALYST, ENGINEER."
+    error_message = "user_roles can only hand out functional roles: LOADER, TRANSFORMER, ANALYST, CARE_ANALYST, ENGINEER."
   }
 }
