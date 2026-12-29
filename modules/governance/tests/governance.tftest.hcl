@@ -38,8 +38,13 @@ run "masking_checks_the_phi_role" {
   }
 
   assert {
-    condition     = strcontains(snowflake_masking_policy.phi_string.body, "SHA2(val, 256)")
+    condition     = strcontains(snowflake_masking_policy.phi_id.body, "ELSE SHA2(val, 256)")
     error_message = "Member IDs should be hashed so analysts can still count and join on them."
+  }
+
+  assert {
+    condition     = !strcontains(snowflake_masking_policy.phi_string.body, "GET_TAG")
+    error_message = "A policy must not look up its own tag - Snowflake can't create that pair."
   }
 
   assert {
@@ -57,8 +62,8 @@ run "phi_tag_values" {
   command = plan
 
   assert {
-    condition     = contains(snowflake_tag.phi.ordered_allowed_values, "MEMBER_ID") && contains(snowflake_tag.phi.ordered_allowed_values, "DOB")
-    error_message = "The PHI tag needs the categories the masking policies look for."
+    condition     = contains(snowflake_tag.phi.ordered_allowed_values, "DOB") && contains(snowflake_tag.phi_id.ordered_allowed_values, "MEMBER_ID")
+    error_message = "DOB is PHI; MEMBER_ID is a PHI_ID (hashed)."
   }
 }
 
@@ -104,6 +109,7 @@ run "dbt_can_apply_but_nobody_else_is_granted" {
   assert {
     condition = alltrue([
       snowflake_grant_privileges_to_account_role.dbt_apply_phi_tag.account_role_name == "DEV_TRANSFORMER",
+      snowflake_grant_privileges_to_account_role.dbt_apply_phi_id_tag.account_role_name == "DEV_TRANSFORMER",
       snowflake_grant_privileges_to_account_role.dbt_apply_row_policy.account_role_name == "DEV_TRANSFORMER",
     ])
     error_message = "APPLY goes to dbt's role only."
