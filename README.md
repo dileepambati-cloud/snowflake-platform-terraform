@@ -117,6 +117,18 @@ Snowflake rejects that loop at create time - the first live deploy caught it.
 Who holds `PHI_READER`: dbt (`TRANSFORMER`, it has to build from real values, otherwise `***` gets
 written into the marts) and `CARE_ANALYST`. Engineers don't - building pipelines doesn't need real names.
 
+Admins do: every functional role rolls up to `SYSADMIN`, and new accounts turn on all of a user's
+roles at once (default secondary roles = ALL), so anyone holding `SYSADMIN` or `ACCOUNTADMIN`
+sees unmasked values. That is a deliberate choice here - keep admin users few and audited. To
+mask for admins too, stop granting `TRANSFORMER` / `CARE_ANALYST` to `SYSADMIN`.
+
+Checked on the live dev environment with a tagged test table (secondary roles off):
+
+| Seen as | Name | Date of birth | Member ID |
+|---|---|---|---|
+| `DEV_ANALYST` | `***MASKED***` | 1984-01-01 | `7591493c4f2a...` (hash) |
+| `DEV_CARE_ANALYST` | Jane Doe | 1984-06-12 | M001 |
+
 ### Row access
 
 `LINE_OF_BUSINESS_ACCESS` goes on marts with a `line_of_business` column. It is **deny by default**:
@@ -176,6 +188,15 @@ Runs without a Snowflake account:
   [`bootstrap/terraform_ci_user.sql`](bootstrap/terraform_ci_user.sql)
 - until the secrets exist the deploy jobs skip themselves instead of failing
 
+What the first live deploy caught that the mocked tests could not:
+
+1. a masking policy that read its own tag's value - Snowflake can't create that pair (fixed by the
+   separate `PHI_ID` tag)
+2. the provider needs a warehouse for metadata queries (fixed with `TERRAFORM_WH` in the bootstrap)
+
+Dev took both hits; prod was applied afterwards from a clean plan (105 objects) behind the approval.
+All six warehouses came up with their resource monitor attached.
+
 ## Run it
 
 Full setup, step by step: [docs/setup.md](docs/setup.md). Short version from a laptop:
@@ -193,7 +214,7 @@ terraform plan
 - [x] Modules for warehouses and databases, dev/prod environments, CI with mocked-provider tests
 - [x] Role-based access: access roles + functional roles, users, key-pair service user
 - [x] Governance: PHI masking policies, row access policy, tags, resource monitors
-- [ ] Plan on pull request, apply on merge (dev, then prod with approval) - pipeline written, first live run pending
+- [x] Plan on pull request, apply on merge (dev, then prod with approval) - live on a Snowflake trial account
 - [ ] Load sample data and run dbt on the platform
 
 ## License
