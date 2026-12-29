@@ -100,15 +100,19 @@ roles.** "Who can read RAW?" is then a question about one role instead of fifty 
 ### PHI masking
 
 Sensitive columns are found by **tag**, not by a list of column names. dbt tags each column when it
-builds a model (`PHI = 'NAME'`, `'MEMBER_ID'`, `'DOB'`, ...), and the masking policies are attached to
-the tag itself - so a column is masked the moment it is tagged, and nobody has to remember to add
+builds a model (`PHI = 'NAME'`, `'DOB'`, ...; `PHI_ID = 'MEMBER_ID'`), and the masking policies are attached to
+the tags themselves - so a column is masked the moment it is tagged, and nobody has to remember to add
 it to a policy.
 
 | Column tagged | `<ENV>_PHI_READER` sees | Everyone else sees |
 |---|---|---|
-| `NAME`, `ADDRESS`, `PHONE`, `EMAIL`, `SSN` | real value | `***MASKED***` |
-| `MEMBER_ID` | real value | SHA-256 hash - still countable and joinable |
-| `DOB` (date) | real date | Jan 1 of the birth year - age bands still work |
+| `PHI`: `NAME`, `ADDRESS`, `PHONE`, `EMAIL`, `SSN` | real value | `***MASKED***` |
+| `PHI_ID`: `MEMBER_ID`, `SUBSCRIBER_ID`, `MRN` | real value | SHA-256 hash - still countable and joinable |
+| `PHI`: `DOB` (date) | real date | Jan 1 of the birth year - age bands still work |
+
+Identifiers have their own tag on purpose: one policy that checked the tag's value to decide
+"hash or hide" would need the tag to exist before the policy, while the tag needs the policy.
+Snowflake rejects that loop at create time - the first live deploy caught it.
 
 Who holds `PHI_READER`: dbt (`TRANSFORMER`, it has to build from real values, otherwise `***` gets
 written into the marts) and `CARE_ANALYST`. Engineers don't - building pipelines doesn't need real names.
