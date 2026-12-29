@@ -31,7 +31,13 @@ variable "phi_reader_role" {
 variable "phi_categories" {
   description = "Allowed values of the PHI tag"
   type        = list(string)
-  default     = ["NAME", "MEMBER_ID", "DOB", "ADDRESS", "PHONE", "EMAIL", "SSN"]
+  default     = ["NAME", "DOB", "ADDRESS", "PHONE", "EMAIL", "SSN"]
+}
+
+variable "phi_id_categories" {
+  description = "Allowed values of the PHI_ID tag (identifiers that get hashed, not hidden)"
+  type        = list(string)
+  default     = ["MEMBER_ID", "SUBSCRIBER_ID", "MRN"]
 }
 
 variable "lob_access" {

@@ -12,8 +12,9 @@ terraform {
 
 # Data governance for the ANALYTICS database.
 #
-#   PHI tag            dbt tags each sensitive column (PHI = 'NAME', 'MEMBER_ID', 'DOB', ...)
-#   masking policies   attached to the tag, not to columns - a newly tagged column is masked
+#   PHI tag            dbt tags each sensitive column (PHI = 'NAME', 'DOB', 'ADDRESS', ...)
+#   PHI_ID tag         identifiers analysts still need to count and join on (MEMBER_ID, ...)
+#   masking policies   attached to the tags, not to columns - a newly tagged column is masked
 #                      the moment it is tagged, nobody has to remember a second step
 #   row access policy  analysts only see the lines of business they work on
 #   COST_CENTER tag    on every warehouse, so the bill can be split by workload
@@ -24,8 +25,6 @@ terraform {
 locals {
   db     = var.database
   schema = snowflake_schema.governance.name
-
-  phi_tag = "${local.db}.${local.schema}.PHI"
 
   cost_centers = {
     LOADING   = "INGESTION"
@@ -66,17 +65,40 @@ resource "snowflake_masking_policy" "phi_string" {
 
   return_data_type = "VARCHAR"
 
-  # Member IDs are hashed rather than hidden, so analysts can still count members and join
-  # on them without ever seeing the real ID.
   body = <<-SQL
     CASE
       WHEN IS_ROLE_IN_SESSION('${var.phi_reader_role}') THEN val
-      WHEN SYSTEM$GET_TAG_ON_CURRENT_COLUMN('${local.phi_tag}') = 'MEMBER_ID' THEN SHA2(val, 256)
       ELSE '***MASKED***'
     END
   SQL
 
   comment = "PHI text columns. Real value for ${var.phi_reader_role} only."
+}
+
+# Identifiers are hashed rather than hidden, so analysts can still count members and join
+# on them without ever seeing the real ID. This is a separate tag on purpose: a policy that
+# looked up its own tag's value would need the tag to exist before itself, and the tag
+# needs the policy - Snowflake rejects that loop.
+resource "snowflake_masking_policy" "phi_id" {
+  database = local.db
+  schema   = local.schema
+  name     = "PHI_ID_STRING"
+
+  argument {
+    name = "val"
+    type = "VARCHAR"
+  }
+
+  return_data_type = "VARCHAR"
+
+  body = <<-SQL
+    CASE
+      WHEN IS_ROLE_IN_SESSION('${var.phi_reader_role}') THEN val
+      ELSE SHA2(val, 256)
+    END
+  SQL
+
+  comment = "PHI identifiers. Hashed unless ${var.phi_reader_role}."
 }
 
 resource "snowflake_masking_policy" "phi_date" {
@@ -114,6 +136,16 @@ resource "snowflake_tag" "phi" {
     snowflake_masking_policy.phi_string.fully_qualified_name,
     snowflake_masking_policy.phi_date.fully_qualified_name,
   ]
+}
+
+resource "snowflake_tag" "phi_id" {
+  database               = local.db
+  schema                 = local.schema
+  name                   = "PHI_ID"
+  comment                = "Identifiers of a person (member, subscriber, medical record)"
+  ordered_allowed_values = var.phi_id_categories
+
+  masking_policies = [snowflake_masking_policy.phi_id.fully_qualified_name]
 }
 
 # ---------------------------------------------------------------- row access
@@ -165,6 +197,17 @@ resource "snowflake_grant_privileges_to_account_role" "dbt_apply_phi_tag" {
   on_schema_object {
     object_type = "TAG"
     object_name = snowflake_tag.phi.fully_qualified_name
+  }
+}
+
+resource "snowflake_grant_privileges_to_account_role" "dbt_apply_phi_id_tag" {
+  provider = snowflake.security
+
+  account_role_name = var.functional_roles["TRANSFORMER"]
+  privileges        = ["APPLY"]
+  on_schema_object {
+    object_type = "TAG"
+    object_name = snowflake_tag.phi_id.fully_qualified_name
   }
 }
 

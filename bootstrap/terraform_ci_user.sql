@@ -25,6 +25,18 @@ GRANT ROLE ACCOUNTADMIN  TO USER TERRAFORM_CI;
 -- usual alternatives are a separate admin pipeline for monitors, or creating them by hand.
 -- For a trial account this keeps everything in one pipeline.
 
+-- The provider runs small metadata queries (e.g. reading tag/policy references) that need
+-- a running warehouse. Give it its own tiny one so it never borrows a workload warehouse.
+CREATE WAREHOUSE IF NOT EXISTS TERRAFORM_WH
+  WAREHOUSE_SIZE = XSMALL
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  COMMENT = 'Metadata queries run by the Terraform provider';
+GRANT USAGE ON WAREHOUSE TERRAFORM_WH TO ROLE SYSADMIN;
+GRANT USAGE ON WAREHOUSE TERRAFORM_WH TO ROLE SECURITYADMIN;
+ALTER USER TERRAFORM_CI SET DEFAULT_WAREHOUSE = TERRAFORM_WH;
+
 -- Check it worked: should list the three grants above.
 SHOW GRANTS TO USER TERRAFORM_CI;
 

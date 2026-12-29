@@ -4,7 +4,12 @@ output "schema" {
 
 output "phi_tag" {
   description = "Tag dbt sets on sensitive columns"
-  value       = local.phi_tag
+  value       = "${local.db}.${local.schema}.${snowflake_tag.phi.name}"
+}
+
+output "phi_id_tag" {
+  description = "Tag dbt sets on person identifiers (hashed)"
+  value       = "${local.db}.${local.schema}.${snowflake_tag.phi_id.name}"
 }
 
 output "row_access_policy" {
