@@ -1,6 +1,7 @@
 # Snowflake Platform with Terraform
 
 [![CI](https://github.com/dileepambati-cloud/snowflake-platform-terraform/actions/workflows/ci.yml/badge.svg)](https://github.com/dileepambati-cloud/snowflake-platform-terraform/actions/workflows/ci.yml)
+[![Deploy](https://github.com/dileepambati-cloud/snowflake-platform-terraform/actions/workflows/deploy.yml/badge.svg)](https://github.com/dileepambati-cloud/snowflake-platform-terraform/actions/workflows/deploy.yml)
 ![Terraform](https://img.shields.io/badge/Terraform-1.9-7B42BC)
 ![Snowflake provider](https://img.shields.io/badge/snowflakedb%2Fsnowflake-2.x-29B5E8)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -34,6 +35,8 @@ modules/
 environments/
   dev/            calls platform with dev settings
   prod/           same platform, bigger warehouses, 7-day Time Travel
+bootstrap/        one-time SQL: the TERRAFORM_CI user the pipeline logs in as
+docs/setup.md     connecting the pipeline to a Snowflake account and HCP Terraform
 ```
 
 ## What one environment contains
@@ -156,12 +159,29 @@ Runs without a Snowflake account:
 | `terraform validate` | each environment against the real provider schema |
 | `terraform test` | module tests with a **mocked** provider - naming, sizes, retention, least-privilege access, masking and row rules, budgets, and that bad input is rejected |
 
+### Deploy
+
+| When | What happens |
+|---|---|
+| pull request | `terraform plan` for dev and prod, posted as a comment on the PR (updated on every push) |
+| merge to `main` | `terraform apply` to dev, then waits for an approval on the `prod` environment before applying prod |
+
+- state is in HCP Terraform (one workspace per environment, locked during runs); the workspaces use
+  Local execution, so the Snowflake key only lives in GitHub secrets
+- Terraform logs in as `TERRAFORM_CI`, a key-pair-only service user created once by
+  [`bootstrap/terraform_ci_user.sql`](bootstrap/terraform_ci_user.sql)
+- until the secrets exist the deploy jobs skip themselves instead of failing
+
 ## Run it
 
+Full setup, step by step: [docs/setup.md](docs/setup.md). Short version from a laptop:
+
 ```bash
+terraform login
+export TF_CLOUD_ORGANIZATION=<your org>   # plus the SNOWFLAKE_* variables from docs/setup.md
 cd environments/dev
 terraform init
-terraform plan      # needs Snowflake credentials in environment variables (see main.tf)
+terraform plan
 ```
 
 ## Roadmap
@@ -169,7 +189,7 @@ terraform plan      # needs Snowflake credentials in environment variables (see 
 - [x] Modules for warehouses and databases, dev/prod environments, CI with mocked-provider tests
 - [x] Role-based access: access roles + functional roles, users, key-pair service user
 - [x] Governance: PHI masking policies, row access policy, tags, resource monitors
-- [ ] Plan on pull request, apply on merge (dev, then prod with approval)
+- [ ] Plan on pull request, apply on merge (dev, then prod with approval) - pipeline written, first live run pending
 - [ ] Load sample data and run dbt on the platform
 
 ## License
