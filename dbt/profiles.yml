@@ -1,0 +1,27 @@
+# Key-pair auth as the dbt service user. Nothing secret in this file: the key comes from
+# DBT_PRIVATE_KEY (base64 DER, the PEM body without the BEGIN/END lines).
+healthcare_platform:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('DBT_SNOWFLAKE_ACCOUNT') }}"
+      user: DEV_DBT_SVC
+      private_key: "{{ env_var('DBT_PRIVATE_KEY') }}"
+      role: DEV_TRANSFORMER
+      warehouse: DEV_TRANSFORM_WH
+      database: DEV_ANALYTICS
+      schema: STAGING
+      threads: 4
+      query_tag: dbt
+    prod:
+      type: snowflake
+      account: "{{ env_var('DBT_SNOWFLAKE_ACCOUNT') }}"
+      user: PROD_DBT_SVC
+      private_key: "{{ env_var('DBT_PRIVATE_KEY') }}"
+      role: PROD_TRANSFORMER
+      warehouse: PROD_TRANSFORM_WH
+      database: PROD_ANALYTICS
+      schema: STAGING
+      threads: 4
+      query_tag: dbt

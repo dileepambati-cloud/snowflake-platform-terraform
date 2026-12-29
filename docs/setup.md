@@ -76,6 +76,29 @@ Actions -> Deploy -> Run workflow (on `main`). Dev is created, then the run wait
 approval for prod. After that, open a pull request with any change under `environments/` or
 `modules/` and the plan appears as a comment.
 
+## 8. Keys for the pipeline service users (sample data + dbt)
+
+Terraform creates `DEV_LOADER_SVC` (loads RAW) and `DEV_DBT_SVC` (runs dbt). Each gets its own
+key pair, made the same way as in step 2:
+
+```bash
+for n in dev_loader_svc dev_dbt_svc; do
+  openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out $n.p8 -nocrypt
+  openssl rsa -in $n.p8 -pubout -out $n.pub
+done
+```
+
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `SERVICE_USER_PUBLIC_KEYS_DEV` | `{"LOADER":"<dev_loader_svc.pub body>","DBT":"<dev_dbt_svc.pub body>"}` (one line, no BEGIN/END) |
+| Secret | `DEV_LOADER_PRIVATE_KEY` | the whole `dev_loader_svc.p8` |
+| Secret | `DEV_DBT_PRIVATE_KEY` | the whole `dev_dbt_svc.p8` |
+
+On Windows, `cmd /c clip < dev_dbt_svc.p8` copies a key file to the clipboard for pasting.
+
+The next deploy puts the public keys on the service users; the dbt job then loads the sample
+data (first time only) and runs `dbt build` on dev before prod can be approved.
+
 ## Running it from your laptop instead
 
 ```bash

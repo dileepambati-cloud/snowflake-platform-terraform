@@ -1,0 +1,25 @@
+name: healthcare_platform
+version: "1.0.0"
+profile: healthcare_platform
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+# Schemas already exist (Terraform made them); dbt only fills them.
+models:
+  healthcare_platform:
+    staging:
+      +schema: STAGING
+      +materialized: view
+    intermediate:
+      +schema: INTERMEDIATE
+      +materialized: view
+    marts:
+      +schema: MARTS
+      +materialized: table
+      # tag PHI columns and attach the row access policy every time a mart is rebuilt
+      +post-hook:
+        - "{{ apply_phi_tags() }}"
+        - "{{ apply_row_access() }}"

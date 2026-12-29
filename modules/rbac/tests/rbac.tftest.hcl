@@ -81,6 +81,22 @@ run "phi_is_need_to_know" {
   }
 }
 
+run "marts_keeps_database_wide_access" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for g in snowflake_grant_privileges_to_account_role.marts_future_objects_read : g.account_role_name == "DEV_ANALYTICS_READ"
+    ]) && length(snowflake_grant_privileges_to_account_role.marts_future_objects_read) == 2
+    error_message = "MARTS has schema-level future grants, so ANALYTICS_READ needs its own there (tables and views)."
+  }
+
+  assert {
+    condition     = snowflake_grant_privileges_to_account_role.marts_future_tables_write.account_role_name == "DEV_ANALYTICS_WRITE"
+    error_message = "Same for ANALYTICS_WRITE on future MARTS tables."
+  }
+}
+
 run "write_includes_read" {
   command = plan
 

@@ -239,6 +239,33 @@ resource "snowflake_grant_privileges_to_account_role" "marts_future_objects" {
   }
 }
 
+# Snowflake ignores database-level future grants in a schema that has schema-level future
+# grants of its own. MARTS has them (for the marts-only role), so the ANALYTICS READ and
+# WRITE roles need theirs repeated here or they lose access to every new mart table.
+resource "snowflake_grant_privileges_to_account_role" "marts_future_objects_read" {
+  for_each = toset(local.read_object_types)
+
+  account_role_name = snowflake_account_role.access[local.read_roles["ANALYTICS"]].name
+  privileges        = ["SELECT"]
+  on_schema_object {
+    future {
+      object_type_plural = each.key
+      in_schema          = "${var.databases["ANALYTICS"]}.MARTS"
+    }
+  }
+}
+
+resource "snowflake_grant_privileges_to_account_role" "marts_future_tables_write" {
+  account_role_name = snowflake_account_role.access[local.write_roles["ANALYTICS"]].name
+  privileges        = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]
+  on_schema_object {
+    future {
+      object_type_plural = "TABLES"
+      in_schema          = "${var.databases["ANALYTICS"]}.MARTS"
+    }
+  }
+}
+
 # ---------------------------------------------------------------- write access
 
 resource "snowflake_grant_privileges_to_account_role" "write_schemas" {

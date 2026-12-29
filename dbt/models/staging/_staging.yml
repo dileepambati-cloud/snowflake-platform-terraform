@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_members
+    description: One row per member enrollment record, cleaned.
+    columns:
+      - name: member_id
+        data_tests: [unique, not_null]
+      - name: line_of_business
+        data_tests:
+          - accepted_values:
+              values: [COMMERCIAL, MEDICARE, MEDICAID]
+
+  - name: stg_providers
+    columns:
+      - name: provider_npi
+        data_tests: [unique, not_null]
+
+  - name: stg_medical_claims
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: claim_status
+        data_tests:
+          - accepted_values:
+              values: [PAID, DENIED, PENDING]
+
+  - name: stg_rx_claims
+    columns:
+      - name: rx_claim_id
+        data_tests: [unique, not_null]

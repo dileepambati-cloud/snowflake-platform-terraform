@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: dim_member
+    description: >
+      One row per member. Names, date of birth, address and phone are tagged PHI (masked);
+      member_id is tagged PHI_ID (hashed). Row access by line_of_business.
+    columns:
+      - name: member_id
+        meta: {phi_id: MEMBER_ID}
+        data_tests: [unique, not_null]
+      - name: first_name
+        meta: {phi: NAME}
+      - name: last_name
+        meta: {phi: NAME}
+      - name: date_of_birth
+        meta: {phi: DOB}
+      - name: zip_code
+        meta: {phi: ADDRESS}
+      - name: line_of_business
+        data_tests:
+          - accepted_values:
+              values: [COMMERCIAL, MEDICARE, MEDICAID]
+      - name: age_band
+        data_tests: [not_null]
+
+  - name: dim_provider
+    columns:
+      - name: provider_npi
+        data_tests: [unique, not_null]
+
+  - name: fct_medical_claims
+    description: One row per medical claim, with line of business and provider specialty.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: member_id
+        meta: {phi_id: MEMBER_ID}
+        data_tests:
+          - relationships:
+              to: ref('dim_member')
+              field: member_id
+      - name: provider_npi
+        data_tests:
+          - relationships:
+              to: ref('dim_provider')
+              field: provider_npi
+      - name: line_of_business
+      - name: claim_status
+
+  - name: fct_pharmacy_claims
+    columns:
+      - name: rx_claim_id
+        data_tests: [unique, not_null]
+      - name: member_id
+        meta: {phi_id: MEMBER_ID}
+        data_tests:
+          - relationships:
+              to: ref('dim_member')
+              field: member_id
+      - name: line_of_business
+
+  - name: mart_cost_by_lob_month
+    description: Paid cost per month and line of business. No PHI.
+    columns:
+      - name: month
+        data_tests: [not_null]
+      - name: line_of_business
+        data_tests: [not_null]
+      - name: total_paid
+        data_tests: [not_null]
