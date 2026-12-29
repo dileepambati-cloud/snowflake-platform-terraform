@@ -8,9 +8,14 @@ terraform {
     }
   }
 
-  # Local state while getting started. For a team, move this to a remote backend
-  # (S3 + DynamoDB lock, or HCP Terraform) so state is shared and locked.
-  # backend "s3" {}
+  # State lives in HCP Terraform (free tier): shared, locked and versioned. The workspace
+  # uses "Local" execution mode, so plan/apply run in GitHub Actions (or on a laptop) and
+  # HCP only keeps the state. The organization comes from TF_CLOUD_ORGANIZATION.
+  cloud {
+    workspaces {
+      name = "snowflake-platform-prod"
+    }
+  }
 }
 
 # Connection comes from environment variables, never from files in the repo:
