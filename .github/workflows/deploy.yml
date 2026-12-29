@@ -1,21 +1,25 @@
 name: Deploy
 
 # Pull request -> terraform plan for dev and prod, posted as a PR comment.
-# Merge to main -> apply to dev, then to prod once someone approves the "prod" environment.
+# Merge to main -> apply to dev, load sample data + dbt build on dev, then apply to prod once
+#                  someone approves the "prod" environment. Prod never sees a change whose dbt
+#                  models or tests failed on dev.
 #
 # Needs (see docs/setup.md):
 #   secrets  TF_API_TOKEN, SNOWFLAKE_ORGANIZATION_NAME, SNOWFLAKE_ACCOUNT_NAME,
 #            SNOWFLAKE_USER, SNOWFLAKE_PRIVATE_KEY
 #   variable TF_CLOUD_ORGANIZATION
+#   variables SERVICE_USER_PUBLIC_KEYS_DEV / _PROD (optional) - JSON map {"LOADER": "...", "DBT": "..."}
+#            of the pipeline service users' PUBLIC keys
 # Until those exist every job skips itself with a note instead of failing.
 
 on:
   pull_request:
     branches: [main]
-    paths: ["environments/**", "modules/**", ".github/workflows/deploy.yml"]
+    paths: ["environments/**", "modules/**", "dbt/**", "load/**", ".github/workflows/deploy.yml", ".github/workflows/dbt.yml"]
   push:
     branches: [main]
-    paths: ["environments/**", "modules/**", ".github/workflows/deploy.yml"]
+    paths: ["environments/**", "modules/**", "dbt/**", "load/**", ".github/workflows/deploy.yml", ".github/workflows/dbt.yml"]
   workflow_dispatch:
 
 permissions:
@@ -72,6 +76,8 @@ jobs:
       - name: Plan
         id: plan
         if: steps.ready.outputs.ok == 'true'
+        env:
+          TF_VAR_service_user_public_keys: ${{ (matrix.environment == 'prod' && vars.SERVICE_USER_PUBLIC_KEYS_PROD) || (matrix.environment == 'dev' && vars.SERVICE_USER_PUBLIC_KEYS_DEV) || '{}' }}
         run: |
           set +e
           terraform plan -input=false -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan > plan.txt 2>&1
@@ -141,12 +147,20 @@ jobs:
 
       - name: Apply
         if: steps.ready.outputs.ok == 'true'
+        env:
+          TF_VAR_service_user_public_keys: ${{ vars.SERVICE_USER_PUBLIC_KEYS_DEV || '{}' }}
         run: terraform apply -input=false -no-color -lock-timeout=5m -auto-approve
+
+  dbt-dev:
+    needs: apply-dev
+    if: needs.apply-dev.outputs.ready == 'true'
+    uses: ./.github/workflows/dbt.yml
+    secrets: inherit
 
   apply-prod:
     # waits for a required reviewer on the "prod" environment (Settings -> Environments)
-    needs: apply-dev
-    if: needs.apply-dev.outputs.ready == 'true'
+    needs: [apply-dev, dbt-dev]
+    if: needs.apply-dev.outputs.ready == 'true' && needs.dbt-dev.result == 'success'
     runs-on: ubuntu-latest
     environment: prod
     concurrency: apply-prod
@@ -165,4 +179,6 @@ jobs:
         run: terraform init -input=false
 
       - name: Apply
+        env:
+          TF_VAR_service_user_public_keys: ${{ vars.SERVICE_USER_PUBLIC_KEYS_PROD || '{}' }}
         run: terraform apply -input=false -no-color -lock-timeout=5m -auto-approve
