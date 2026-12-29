@@ -36,6 +36,8 @@ environments/
   dev/            calls platform with dev settings
   prod/           same platform, bigger warehouses, 7-day Time Travel
 bootstrap/        one-time SQL: the TERRAFORM_CI user the pipeline logs in as
+load/             synthetic source data for RAW, loaded as the LOADER service user
+dbt/              staging -> intermediate -> marts, PHI tags and row access applied in post-hooks
 docs/setup.md     connecting the pipeline to a Snowflake account and HCP Terraform
 ```
 
@@ -154,6 +156,30 @@ Warehouses also carry a `COST_CENTER` tag (INGESTION / TRANSFORMATION / REPORTIN
 be split by workload. Resource monitors can only be created by `ACCOUNTADMIN`, so that role gets
 its own provider used by this one module and nothing else.
 
+## Sample data and dbt
+
+`load/` generates synthetic source data inside Snowflake (no files, no real people) and loads it
+into RAW as `DEV_LOADER_SVC`: 5,000 members, 300 providers, 40,000 medical claims, 15,000
+pharmacy fills. `dbt/` then builds the ANALYTICS layers as `DEV_DBT_SVC`:
+
+```
+RAW (loader)                 STAGING (views)          INTERMEDIATE (views)            MARTS (tables)
+ELIGIBILITY.MEMBERS   ──>    stg_members      ─┐                                  ┌─> dim_member            PHI / PHI_ID tagged
+PROVIDERS.PROVIDERS   ──>    stg_providers    ─┼──> int_medical_claims_enriched ──┼─> dim_provider
+CLAIMS.MEDICAL_CLAIMS ──>    stg_medical_claims┘                                  ├─> fct_medical_claims     row access by LOB
+PHARMACY.RX_CLAIMS    ──>    stg_rx_claims  ──────────────────────────────────────┼─> fct_pharmacy_claims
+                                                                                  └─> mart_cost_by_lob_month  no PHI
+```
+
+- governance is applied by dbt, which owns the tables: columns marked `meta: {phi: NAME}` /
+  `{phi_id: MEMBER_ID}` in the yml get the tags, and any mart with `line_of_business` gets the
+  row access policy - in post-hooks, so a rebuilt table never comes back unprotected
+- tests: keys unique / not null, accepted values, every claim's member and provider exists, paid
+  never above allowed, and the monthly mart adds up to the claims
+- in the pipeline dbt runs **between dev and prod**: merge -> apply dev -> load (first time) ->
+  `dbt build` on dev -> prod approval. A failing model or test blocks prod
+- on a pull request, `dbt parse` checks the project without touching Snowflake
+
 ## Guard rails
 
 Mistakes are caught before anything reaches Snowflake:
@@ -215,7 +241,7 @@ terraform plan
 - [x] Role-based access: access roles + functional roles, users, key-pair service user
 - [x] Governance: PHI masking policies, row access policy, tags, resource monitors
 - [x] Plan on pull request, apply on merge (dev, then prod with approval) - live on a Snowflake trial account
-- [ ] Load sample data and run dbt on the platform
+- [ ] Load sample data and run dbt on the platform - code in, first live run pending
 
 ## License
 
