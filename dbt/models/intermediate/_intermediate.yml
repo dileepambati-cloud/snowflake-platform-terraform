@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: int_medical_claims_enriched
+    description: Medical claims joined to member and provider. Every claim must find its member.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: line_of_business
+        data_tests: [not_null]
