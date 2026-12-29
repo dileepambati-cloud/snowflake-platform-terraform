@@ -1,0 +1,32 @@
+version: 2
+
+sources:
+  - name: eligibility
+    database: "{{ target.database | replace('_ANALYTICS', '_RAW') }}"
+    schema: ELIGIBILITY
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 2, period: day}
+    tables:
+      - name: members
+
+  - name: providers
+    database: "{{ target.database | replace('_ANALYTICS', '_RAW') }}"
+    schema: PROVIDERS
+    tables:
+      - name: providers
+
+  - name: claims
+    database: "{{ target.database | replace('_ANALYTICS', '_RAW') }}"
+    schema: CLAIMS
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 2, period: day}
+    tables:
+      - name: medical_claims
+
+  - name: pharmacy
+    database: "{{ target.database | replace('_ANALYTICS', '_RAW') }}"
+    schema: PHARMACY
+    tables:
+      - name: rx_claims
