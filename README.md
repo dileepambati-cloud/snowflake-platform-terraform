@@ -180,6 +180,19 @@ PHARMACY.RX_CLAIMS    ──>    stg_rx_claims  ──────────�
   `dbt build` on dev -> prod approval. A failing model or test blocks prod
 - on a pull request, `dbt parse` checks the project without touching Snowflake
 
+First live run on dev: RAW loaded (5,000 / 300 / 40,000 / 15,000 rows), `dbt build` 41 of 41
+passed (10 models, 31 tests). Reading the dbt-built marts as `DEV_ANALYST`:
+
+| `dim_member` column | Analyst sees |
+|---|---|
+| `member_id` | `9dc49b6cb9cb...` (hash - still joins to the claim facts) |
+| `first_name`, `last_name` | `***MASKED***` |
+| `date_of_birth` | Jan 1 of the birth year |
+| `age_band`, `line_of_business` | real values |
+
+and `mart_cost_by_lob_month` with no masking at all (no PHI in it), filtered by the row access
+policy to the lines of business the role is allowed.
+
 ## Guard rails
 
 Mistakes are caught before anything reaches Snowflake:
@@ -241,7 +254,14 @@ terraform plan
 - [x] Role-based access: access roles + functional roles, users, key-pair service user
 - [x] Governance: PHI masking policies, row access policy, tags, resource monitors
 - [x] Plan on pull request, apply on merge (dev, then prod with approval) - live on a Snowflake trial account
-- [ ] Load sample data and run dbt on the platform - code in, first live run pending
+- [x] Load sample data and run dbt on the platform - live on dev, gating prod
+
+## What I'd add next
+
+- prod service-user keys and a prod dbt run after the prod apply
+- dbt source freshness as a scheduled job, alerting when a feed stops arriving
+- a mapping table for row access (role -> lines of business) instead of the Terraform variable,
+  once more than a handful of roles need different slices
 
 ## License
 
