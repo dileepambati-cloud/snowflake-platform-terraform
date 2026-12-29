@@ -1,0 +1,168 @@
+name: Deploy
+
+# Pull request -> terraform plan for dev and prod, posted as a PR comment.
+# Merge to main -> apply to dev, then to prod once someone approves the "prod" environment.
+#
+# Needs (see docs/setup.md):
+#   secrets  TF_API_TOKEN, SNOWFLAKE_ORGANIZATION_NAME, SNOWFLAKE_ACCOUNT_NAME,
+#            SNOWFLAKE_USER, SNOWFLAKE_PRIVATE_KEY
+#   variable TF_CLOUD_ORGANIZATION
+# Until those exist every job skips itself with a note instead of failing.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["environments/**", "modules/**", ".github/workflows/deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["environments/**", "modules/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_CLOUD_ORGANIZATION: ${{ vars.TF_CLOUD_ORGANIZATION }}
+  TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+  SNOWFLAKE_ORGANIZATION_NAME: ${{ secrets.SNOWFLAKE_ORGANIZATION_NAME }}
+  SNOWFLAKE_ACCOUNT_NAME: ${{ secrets.SNOWFLAKE_ACCOUNT_NAME }}
+  SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+  SNOWFLAKE_AUTHENTICATOR: SNOWFLAKE_JWT
+  SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    concurrency: plan-${{ matrix.environment }}-${{ github.ref }}
+    defaults:
+      run:
+        working-directory: environments/${{ matrix.environment }}
+    steps:
+      - name: Check credentials are set up
+        id: ready
+        working-directory: .
+        run: |
+          if [ -n "$TF_TOKEN_app_terraform_io" ] && [ -n "$SNOWFLAKE_PRIVATE_KEY" ] && [ -n "$TF_CLOUD_ORGANIZATION" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Snowflake / HCP Terraform credentials not set yet - skipping plan. See docs/setup.md."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+
+      - name: Init
+        if: steps.ready.outputs.ok == 'true'
+        run: terraform init -input=false
+
+      - name: Plan
+        id: plan
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          cat plan.txt
+          # 0 = no changes, 2 = changes, anything else = error
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || exit "$code"
+          echo "changes=$([ "$code" -eq 2 ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
+      - name: Comment plan on the PR
+        if: steps.ready.outputs.ok == 'true'
+        uses: actions/github-script@v7
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          CHANGES: ${{ steps.plan.outputs.changes }}
+        with:
+          script: |
+            const fs = require('fs');
+            const env = process.env.ENVIRONMENT;
+            let plan = fs.readFileSync(`environments/${env}/plan.txt`, 'utf8');
+            const summary = (plan.match(/Plan: .*|No changes\..*/) || ['(no summary line)'])[0];
+            if (plan.length > 60000) plan = plan.slice(-60000) + '\n...(trimmed, full plan in the job log)';
+            const marker = `<!-- plan:${env} -->`;
+            const body = `${marker}\n### terraform plan - ${env}\n**${summary}**\n\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const old = comments.find(c => c.body.startsWith(marker));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  apply-dev:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: dev
+    concurrency: apply-dev
+    outputs:
+      ready: ${{ steps.ready.outputs.ok }}
+    defaults:
+      run:
+        working-directory: environments/dev
+    steps:
+      - name: Check credentials are set up
+        id: ready
+        working-directory: .
+        run: |
+          if [ -n "$TF_TOKEN_app_terraform_io" ] && [ -n "$SNOWFLAKE_PRIVATE_KEY" ] && [ -n "$TF_CLOUD_ORGANIZATION" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Snowflake / HCP Terraform credentials not set yet - skipping apply. See docs/setup.md."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+
+      - name: Init
+        if: steps.ready.outputs.ok == 'true'
+        run: terraform init -input=false
+
+      - name: Apply
+        if: steps.ready.outputs.ok == 'true'
+        run: terraform apply -input=false -no-color -lock-timeout=5m -auto-approve
+
+  apply-prod:
+    # waits for a required reviewer on the "prod" environment (Settings -> Environments)
+    needs: apply-dev
+    if: needs.apply-dev.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency: apply-prod
+    defaults:
+      run:
+        working-directory: environments/prod
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false
+
+      - name: Apply
+        run: terraform apply -input=false -no-color -lock-timeout=5m -auto-approve
