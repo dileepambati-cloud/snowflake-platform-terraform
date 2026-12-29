@@ -21,18 +21,22 @@ terraform {
 # Connection comes from environment variables, never from files in the repo:
 #   SNOWFLAKE_ORGANIZATION_NAME, SNOWFLAKE_ACCOUNT_NAME, SNOWFLAKE_USER,
 #   SNOWFLAKE_AUTHENTICATOR=SNOWFLAKE_JWT, SNOWFLAKE_PRIVATE_KEY (key-pair auth)
+# TERRAFORM_WH is the provider's own XSMALL warehouse (bootstrap/terraform_ci_user.sql).
 provider "snowflake" {
-  role = "SYSADMIN" # owns databases and warehouses
+  role      = "SYSADMIN" # owns databases and warehouses
+  warehouse = "TERRAFORM_WH"
 }
 
 provider "snowflake" {
-  alias = "security"
-  role  = "SECURITYADMIN" # creates roles and users, manages grants
+  alias     = "security"
+  role      = "SECURITYADMIN" # creates roles and users, manages grants
+  warehouse = "TERRAFORM_WH"
 }
 
 provider "snowflake" {
-  alias = "account"
-  role  = "ACCOUNTADMIN" # resource monitors only - nothing else runs as ACCOUNTADMIN
+  alias     = "account"
+  role      = "ACCOUNTADMIN" # resource monitors only - nothing else runs as ACCOUNTADMIN
+  warehouse = "TERRAFORM_WH"
 }
 
 module "cost_controls" {
